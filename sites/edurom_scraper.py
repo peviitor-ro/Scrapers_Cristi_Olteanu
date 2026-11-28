@@ -4,11 +4,14 @@
 #
 from A_OO_get_post_soup_update_dec import update_peviitor_api
 from L_00_logo import update_logo
-import requests
 from bs4 import BeautifulSoup
 from _county import get_county
+from selenium import webdriver
+from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
 
-AJAX_URL = "https://www.edurom.ro/wp-admin/admin-ajax.php"
 DEFAULT_CITY = 'Bucuresti'
 
 CITY_MAP = {
@@ -17,6 +20,22 @@ CITY_MAP = {
     'Iasi': 'Iasi',
     'Timisoara': 'Timisoara',
 }
+
+
+def get_driver():
+    options = Options()
+    options.add_argument('--headless=new')
+    options.add_argument('--no-sandbox')
+    options.add_argument('--disable-dev-shm-usage')
+    options.add_argument('--disable-blink-features=AutomationControlled')
+    options.add_experimental_option('excludeSwitches', ['enable-automation'])
+    options.add_experimental_option('useAutomationExtension', False)
+    options.add_argument('--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36')
+    driver = webdriver.Chrome(options=options)
+    driver.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {
+        'source': "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
+    })
+    return driver
 
 
 def parse_location(loc_div):
@@ -42,32 +61,38 @@ def parse_location(loc_div):
     return city, job_type
 
 
+def load_all_jobs(driver):
+    WebDriverWait(driver, 20).until(
+        EC.presence_of_element_located((By.CSS_SELECTOR, '.awsm-job-listing-item'))
+    )
+
+    for _ in range(30):
+        buttons = [
+            btn for btn in driver.find_elements(By.CSS_SELECTOR, 'a.awsm-load-more-btn')
+            if btn.is_displayed()
+        ]
+        if not buttons:
+            break
+        before = len(driver.find_elements(By.CSS_SELECTOR, '.awsm-job-listing-item'))
+        driver.execute_script('arguments[0].click();', buttons[0])
+        try:
+            WebDriverWait(driver, 15).until(
+                lambda d: len(d.find_elements(By.CSS_SELECTOR, '.awsm-job-listing-item')) > before
+            )
+        except Exception:
+            break
+
+
 def get_jobs():
     list_jobs = []
-
-    payload = {
-        "jq": "",
-        "awsm_job_spec[job-type]": "",
-        "awsm_job_spec[job-location]": "",
-        "awsm_job_spec[job-level]": "",
-        "awsm_job_spec[job-status]": "29",
-        "action": "jobfilter",
-        "listings_per_page": "200",
-        "shortcode_specs": "job-category:18",
-    }
-
-    headers = {
-        "Content-Type": "application/x-www-form-urlencoded",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"
-    }
+    driver = get_driver()
 
     try:
-        response = requests.post(AJAX_URL, data=payload, headers=headers, timeout=30)
-    except requests.exceptions.RequestException as e:
-        print(f"Connection to {AJAX_URL} failed: {e}")
-        return list_jobs
-
-    soup = BeautifulSoup(response.text, 'lxml')
+        driver.get('https://www.edurom.ro/it-jobs/')
+        load_all_jobs(driver)
+        soup = BeautifulSoup(driver.page_source, 'lxml')
+    finally:
+        driver.quit()
 
     jobs = soup.find_all('div', class_='awsm-job-listing-item')
 

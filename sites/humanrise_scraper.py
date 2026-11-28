@@ -1,49 +1,80 @@
 #
 # Company - > humanrise
-# Link -> https://humanrise.ro/joburi/
+# Link -> https://www.careers-page.com/humanrise
 #
-from A_OO_get_post_soup_update_dec import update_peviitor_api,DEFAULT_HEADERS
+from A_OO_get_post_soup_update_dec import update_peviitor_api, DEFAULT_HEADERS
 from L_00_logo import update_logo
 import requests
-from bs4 import BeautifulSoup
 from _county import get_county
+from _validate_city import validate_city
+
+
+def normalize_city(city):
+    city = validate_city((city or "").strip())
+    if isinstance(city, list):
+        city = city[0] if city else ""
+
+    city_map = {
+        "Bucharest": "Bucuresti",
+        "Iasi": "Iasi",
+        "Iași": "Iasi",
+        "Timișoara": "Timisoara",
+        "Cluj-Napoca": "Cluj-Napoca",
+        "Alexandria": "Alexandria",
+        "Teleorman": "Alexandria",
+    }
+    return city_map.get(city, city)
 
 
 def get_jobs():
 
     job_list = []
+    url = "https://core.api.manatal.com/open/v3/career-page/humanrise/jobs/"
 
-    response = requests.get('https://humanrise.ro/joburi/', headers=DEFAULT_HEADERS)
-    soup = BeautifulSoup(response.text, 'lxml')
+    while url:
+        response = requests.get(url, headers=DEFAULT_HEADERS, timeout=20)
+        response.raise_for_status()
+        data = response.json()
 
-    jobs = soup.find_all('div', class_="grid-item-cont")
+        for job in data.get("results", []):
+            title = job.get("position_name", "").strip()
+            link = "https://www.careers-page.com/humanrise/job/" + job.get("hash", "")
 
-    for job in jobs:
-        title = job.find('h3', class_="entry-title de_title_module dmach-post-title").text
-        link = job.find('a', class_="et_pb_button")['href']
-        city = job.find_all('p', class_="dmach-acf-value")
-        job_type = []
-        cities = 'Bucuresti'
-        for c in city:
-            if "Locations:" in c.text:
-                cities = c.text.split()[1:]
+            city = normalize_city(job.get("city") or "")
+            if not city:
+                location_display = job.get("location_display") or ""
+                if "," in location_display:
+                    city = normalize_city(location_display.split(",")[0])
+                else:
+                    city = normalize_city(location_display)
 
-            if 'Remote' in c.text:
-                job_type.append('remote')
-            if 'Hybrid' in c.text:
-                job_type.append('hybrid')
+            remote = []
+            title_lower = title.lower()
+            if job.get("is_remote") is True or "remote" in title_lower:
+                remote.append("remote")
+            if "hybrid" in title_lower or "hibrid" in title_lower or "hibird" in title_lower:
+                remote.append("hybrid")
+            if "on-site" in title_lower or "onsite" in title_lower:
+                remote.append("on-site")
+            if not remote:
+                remote = ["on-site"]
 
-        if not job_type:
-            job_type = ['on-site']
+            county = get_county(city) if city else []
+            if not county and "remote" in remote:
+                county = []
 
-        job_list.append({
-            "job_title": title,
-            "job_link": link,
-            "company": "humanrise",
-            "country": "Romania",
-            "city": cities,
-            "county": get_county(cities),
-            "remote": job_type})
+            job_list.append({
+                "job_title": title,
+                "job_link": link,
+                "company": "humanrise",
+                "country": "Romania",
+                "city": city,
+                "county": county,
+                "remote": remote,
+            })
+
+        url = data.get("next")
+
     return job_list
 
 
