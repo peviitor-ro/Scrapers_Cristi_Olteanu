@@ -33,17 +33,11 @@ def get_jobs():
     response = requests.get(CAREERS_URL, headers=DEFAULT_HEADERS)
     soup = BeautifulSoup(response.text, 'lxml')
 
-    for card in soup.select('#results .tw-col-12'):
-        link = card.find('a', class_=re.compile(r'stretched-link'))
-        location_icon = card.find('i', class_='fa-map-marker-alt')
-        if link is None or location_icon is None:
+    for link in soup.select('#results a.tw-stretched-link'):
+        if not link.get('href'):
             continue
 
         title = link.get_text(strip=True)
-        location_text = location_icon.parent.get_text(' ', strip=True)
-        if location_text.upper() != 'RO' and 'romania' not in title.lower():
-            continue
-
         job_link = urljoin(CAREERS_URL, link.get('href', ''))
         job_page = requests.get(job_link, headers=DEFAULT_HEADERS)
         page_text = BeautifulSoup(job_page.text, 'lxml').get_text(' ', strip=True)
