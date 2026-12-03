@@ -1,54 +1,77 @@
 #
 # Company - > Kambi
-# Link -> https://boards.eu.greenhouse.io/kambi
+# Link -> https://www.kambi.com/working-at-kambi/
 #
 from A_OO_get_post_soup_update_dec import update_peviitor_api,DEFAULT_HEADERS
 from L_00_logo import update_logo
+from bs4 import BeautifulSoup
 import requests
 from _county import get_county
+
+
+COUNTRY_BY_CITY = {
+    'București': 'Romania',
+    'Manila': 'Philippines',
+    'Makati': 'Philippines',
+    'Stockholm': 'Sweden',
+    'Uppsala': 'Sweden',
+    'London': 'United Kingdom',
+    'Malta': 'Malta',
+    'Philadelphia': 'United States',
+    'Sydney': 'Australia',
+    'Copenhagen': 'Denmark',
+}
 
 
 def get_jobs():
 
     list_jobs = []
 
-    response = requests.get('https://boards-api.greenhouse.io/v1/boards/kambi/jobs', headers=DEFAULT_HEADERS)
-    data = response.json()
+    response = requests.get('https://kambi.teamtailor.com/jobs', headers=DEFAULT_HEADERS, timeout=30)
+    soup = BeautifulSoup(response.text, 'html.parser')
 
-    for job in data.get('jobs', []):
-        location = job.get('location', {}).get('name', '')
-        
-        title = job.get('title', '')
-        link = job.get('absolute_url', '')
-        
-        if 'Remote' in location:
+    for job in soup.find_all('li', class_='w-full'):
+        link_elem = job.find('a', href=lambda href: href and '/jobs/' in href)
+        if not link_elem:
+            continue
+
+        title = link_elem.get_text(' ', strip=True)
+        link = link_elem.get('href', '')
+
+        meta = job.find('div', class_='text-md')
+        meta_parts = [
+            part.strip()
+            for part in meta.get_text('|', strip=True).split('|')
+            if part.strip() and part.strip() != '·'
+        ] if meta else []
+
+        location = meta_parts[1] if len(meta_parts) > 1 else ''
+        work_model = meta_parts[-1].lower() if meta_parts else ''
+
+        if 'remote' in work_model:
             remote_type = 'remote'
-        elif 'Hybrid' in location:
+        elif 'hybrid' in work_model:
             remote_type = 'hybrid'
         else:
             remote_type = 'on-site'
-        
+
         # Extract first city
         if ';' in location:
             city = location.split(';')[0].strip()
+        elif '/' in location:
+            city = location.split('/')[0].strip()
         elif ',' in location:
             city = location.split(',')[0].strip()
         else:
             city = location.strip()
-        
+
         city_translations = {
             'Bucharest': 'București',
         }
         city = city_translations.get(city, city)
-        
-        # Determine country
-        if 'Romania' in location or 'Bucharest' in location:
-            country = "Romania"
-        elif city in ['București']:
-            country = "Romania"
-        else:
-            country = "Romania"  # Keep schema consistent with repo expectations
-        
+
+        country = COUNTRY_BY_CITY.get(city, "Romania")
+
         list_jobs.append({
             "job_title": title,
             "job_link": link,
